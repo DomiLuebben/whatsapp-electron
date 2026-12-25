@@ -15,34 +15,34 @@ badges, and working voice and video call controls.
 
 ## Downloads
 
-The Linux 1.1.1 release provides:
+The Linux 1.2.0 release provides:
 
-- [Debian/Ubuntu amd64 package](https://github.com/DomiLuebben/whatsapp-electron/releases/download/v1.1.1/whatsapp-electron-1.1.1-amd64.deb)
-- [Fedora x86_64 RPM package](https://github.com/DomiLuebben/whatsapp-electron/releases/download/v1.1.1/whatsapp-electron-1.1.1-x86_64.rpm)
-- [Arch Linux x86_64 package](https://github.com/DomiLuebben/whatsapp-electron/releases/download/v1.1.1/whatsapp-electron-1.1.1-1-x86_64.pkg.tar.zst)
-- [Portable x86_64 AppImage](https://github.com/DomiLuebben/whatsapp-electron/releases/download/v1.1.1/WhatsApp-1.1.1-x86_64.AppImage)
-- [Source code archive](https://github.com/DomiLuebben/whatsapp-electron/releases/download/v1.1.1/whatsapp-electron-1.1.1-source.tar.gz)
-- [SHA-256 checksums](https://github.com/DomiLuebben/whatsapp-electron/releases/download/v1.1.1/SHA256SUMS)
-- [All files and release notes](https://github.com/DomiLuebben/whatsapp-electron/releases/tag/v1.1.1)
+- [Debian/Ubuntu amd64 package](https://github.com/DomiLuebben/whatsapp-electron/releases/download/v1.2.0/whatsapp-electron-1.2.0-amd64.deb)
+- [Fedora x86_64 RPM package](https://github.com/DomiLuebben/whatsapp-electron/releases/download/v1.2.0/whatsapp-electron-1.2.0-x86_64.rpm)
+- [Arch Linux x86_64 package](https://github.com/DomiLuebben/whatsapp-electron/releases/download/v1.2.0/whatsapp-electron-1.2.0-1-x86_64.pkg.tar.zst)
+- [Portable x86_64 AppImage](https://github.com/DomiLuebben/whatsapp-electron/releases/download/v1.2.0/WhatsApp-1.2.0-x86_64.AppImage)
+- [Source code archive](https://github.com/DomiLuebben/whatsapp-electron/releases/download/v1.2.0/whatsapp-electron-1.2.0-source.tar.gz)
+- [SHA-256 checksums](https://github.com/DomiLuebben/whatsapp-electron/releases/download/v1.2.0/SHA256SUMS)
+- [All files and release notes](https://github.com/DomiLuebben/whatsapp-electron/releases/tag/v1.2.0)
 
 Install the native package for your distribution with one of these commands:
 
 ```bash
 # Debian or Ubuntu
-sudo apt install ./whatsapp-electron-1.1.1-amd64.deb
+sudo apt install ./whatsapp-electron-1.2.0-amd64.deb
 
 # Fedora
-sudo dnf install ./whatsapp-electron-1.1.1-x86_64.rpm
+sudo dnf install ./whatsapp-electron-1.2.0-x86_64.rpm
 
 # Arch Linux
-sudo pacman -U ./whatsapp-electron-1.1.1-1-x86_64.pkg.tar.zst
+sudo pacman -U ./whatsapp-electron-1.2.0-1-x86_64.pkg.tar.zst
 ```
 
 The AppImage needs no installation:
 
 ```bash
-chmod +x ./WhatsApp-1.1.1-x86_64.AppImage
-./WhatsApp-1.1.1-x86_64.AppImage
+chmod +x ./WhatsApp-1.2.0-x86_64.AppImage
+./WhatsApp-1.2.0-x86_64.AppImage
 ```
 
 ## Why voice and video calls work
@@ -78,7 +78,11 @@ to the wrapper.
 - Camera, microphone, notification, fullscreen, and display-capture permissions
   restricted to trusted WhatsApp HTTPS origins
 - Explicit screen selection for screen sharing
-- Tray icon, unread badge, and persistent window position
+- Tray icon with a red unread counter, taskbar badge, and persistent window position
+- "Do not disturb" switch in the tray menu that silences desktop notifications
+- Clicking a notification brings the window back from the tray
+- Optional start at login (starts hidden in the tray)
+- Zoom with Ctrl and +, - or 0, remembered across restarts
 - Automatic retry after temporary network or renderer failures
 - External links opened safely in the system browser
 - Sandboxed renderer with Node.js integration disabled
@@ -116,7 +120,7 @@ makepkg -sfc
 ```
 
 The finished native Arch package is written to
-`arch-pkg/whatsapp-electron-1.1.1-1-x86_64.pkg.tar.zst`. Install it with
+`arch-pkg/whatsapp-electron-1.2.0-1-x86_64.pkg.tar.zst`. Install it with
 `sudo pacman -U` as shown in the download section.
 
 ## Build on Debian or Ubuntu
@@ -136,8 +140,8 @@ npm test
 npm run build:deb
 ```
 
-The package is written to `dist/whatsapp-electron-1.1.1-amd64.deb`. Install it
-with `sudo apt install ./dist/whatsapp-electron-1.1.1-amd64.deb`.
+The package is written to `dist/whatsapp-electron-1.2.0-amd64.deb`. Install it
+with `sudo apt install ./dist/whatsapp-electron-1.2.0-amd64.deb`.
 
 ## Build on Fedora
 
@@ -156,8 +160,8 @@ npm test
 npm run build:rpm
 ```
 
-The package is written to `dist/whatsapp-electron-1.1.1-x86_64.rpm`. Install it
-with `sudo dnf install ./dist/whatsapp-electron-1.1.1-x86_64.rpm`.
+The package is written to `dist/whatsapp-electron-1.2.0-x86_64.rpm`. Install it
+with `sudo dnf install ./dist/whatsapp-electron-1.2.0-x86_64.rpm`.
 
 ## Build the portable AppImage
 
@@ -173,14 +177,14 @@ npm run build
 The resulting portable file is written to:
 
 ```text
-dist/WhatsApp-1.1.1-x86_64.AppImage
+dist/WhatsApp-1.2.0-x86_64.AppImage
 ```
 
 Make it executable and start it with:
 
 ```bash
-chmod +x dist/WhatsApp-1.1.1-x86_64.AppImage
-./dist/WhatsApp-1.1.1-x86_64.AppImage
+chmod +x dist/WhatsApp-1.2.0-x86_64.AppImage
+./dist/WhatsApp-1.2.0-x86_64.AppImage
 ```
 
 On a Linux build host that also has `rpmbuild`, all three electron-builder

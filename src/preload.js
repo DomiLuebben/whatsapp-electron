@@ -4,7 +4,7 @@
 // auftaucht. Header werden im Main-Prozess bereinigt; dieser frühe Patch hält
 // navigator.userAgentData dazu konsistent, bevor Seitenskripte ausgeführt werden.
 
-const { contextBridge } = require('electron');
+const { contextBridge, ipcRenderer } = require('electron');
 
 function readArg(name, fallback) {
     const prefix = `--${name}=`;
@@ -14,6 +14,60 @@ function readArg(name, fallback) {
 
 const chromeMajor = readArg('kcw-chrome-major', '150');
 const chromeFull = readArg('kcw-chrome-full', `${chromeMajor}.0.0.0`);
+
+// "Nicht stören" und Klick auf eine Benachrichtigung brauchen eine kleine
+// Brücke in die Seite: Der Zustand kommt per IPC aus dem Hauptprozess, die
+// Seite fragt ihn bei jeder Benachrichtigung ab.
+let doNotDisturb = readArg('kcw-dnd', '0') === '1';
+ipcRenderer.on('wa:dnd', (_event, enabled) => {
+    doNotDisturb = enabled === true;
+});
+
+try {
+    contextBridge.exposeInMainWorld('__whatsappDesktop', {
+        isDoNotDisturb: () => doNotDisturb,
+        showWindow: () => ipcRenderer.send('wa:show-window'),
+    });
+
+    contextBridge.executeInMainWorld({
+        func: () => {
+            const bridge = window.__whatsappDesktop;
+            const NativeNotification = window.Notification;
+            if (!bridge || typeof NativeNotification !== 'function') return;
+
+            // Bei "Nicht stören" bekommt die Seite ein stummes Objekt mit der
+            // gleichen Oberfläche, damit ihr Code nicht über fehlende Methoden stolpert.
+            function GuardedNotification(title, options) {
+                if (!new.target) throw new TypeError("Failed to construct 'Notification': Please use the 'new' operator.");
+                if (bridge.isDoNotDisturb()) {
+                    const inert = new EventTarget();
+                    inert.title = String(title);
+                    inert.close = () => {};
+                    return inert;
+                }
+                const notification = new NativeNotification(title, options);
+                notification.addEventListener('click', () => bridge.showWindow());
+                return notification;
+            }
+            GuardedNotification.prototype = NativeNotification.prototype;
+            for (const name of ['permission', 'maxActions']) {
+                Object.defineProperty(GuardedNotification, name, {
+                    configurable: true,
+                    enumerable: true,
+                    get: () => NativeNotification[name],
+                });
+            }
+            GuardedNotification.requestPermission = (...args) => NativeNotification.requestPermission(...args);
+            Object.defineProperty(window, 'Notification', {
+                configurable: true,
+                writable: true,
+                value: GuardedNotification,
+            });
+        },
+    });
+} catch (error) {
+    console.warn('[whatsapp-desktop] notification bridge failed:', error);
+}
 
 try {
     contextBridge.executeInMainWorld({

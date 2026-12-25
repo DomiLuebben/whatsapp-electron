@@ -5,6 +5,7 @@ const {
     BrowserWindow,
     desktopCapturer,
     dialog,
+    ipcMain,
     Menu,
     nativeImage,
     screen,
@@ -23,6 +24,9 @@ const {
     permissionCheckOrigin,
     permissionRequestOrigin,
 } = require('./security');
+const { PREFS_DEFAULTS, nextZoomFactor, validatedPrefs } = require('./prefs');
+const { drawBadge, unreadFromTitle } = require('./badge');
+const { isAutostartEnabled, setAutostart } = require('./autostart');
 
 // ── App identity ─────────────────────────────────────────────────────
 // Setzt app.getName() / WM_CLASS / userData-Dirname. Muss zur
@@ -53,39 +57,9 @@ function safeOpenExternal(rawUrl) {
 }
 
 // ── Tiny prefs store ────────────────────────────────────────────────
-const PREFS_DEFAULTS = {
-    window: { width: 1280, height: 860, x: undefined, y: undefined, maximized: false },
-    minimizeToTray: true,
-    startMinimized: false,
-};
 const prefsPath = path.join(app.getPath('userData'), 'whatsapp-prefs.json');
 
-function finiteNumber(value, fallback) {
-    return Number.isFinite(value) ? value : fallback;
-}
-
-function validatedPrefs(loaded = {}) {
-    const loadedWindow = loaded.window || {};
-    return {
-        window: {
-            width: finiteNumber(loadedWindow.width, PREFS_DEFAULTS.window.width),
-            height: finiteNumber(loadedWindow.height, PREFS_DEFAULTS.window.height),
-            x: finiteNumber(loadedWindow.x, undefined),
-            y: finiteNumber(loadedWindow.y, undefined),
-            maximized: typeof loadedWindow.maximized === 'boolean'
-                ? loadedWindow.maximized
-                : PREFS_DEFAULTS.window.maximized,
-        },
-        minimizeToTray: typeof loaded.minimizeToTray === 'boolean'
-            ? loaded.minimizeToTray
-            : PREFS_DEFAULTS.minimizeToTray,
-        startMinimized: typeof loaded.startMinimized === 'boolean'
-            ? loaded.startMinimized
-            : PREFS_DEFAULTS.startMinimized,
-    };
-}
-
-let prefs = validatedPrefs();
+let prefs = validatedPrefs(PREFS_DEFAULTS);
 try {
     if (fs.existsSync(prefsPath)) {
         const loaded = JSON.parse(fs.readFileSync(prefsPath, 'utf8'));
@@ -365,7 +339,8 @@ function restoredWindowBounds(saved) {
 function createWindow({ forceShow = false } = {}) {
     const savedBounds = store.get('window');
     const bounds = restoredWindowBounds(savedBounds);
-    const startMinimized = !forceShow && store.get('startMinimized');
+    const startMinimized = !forceShow
+        && (store.get('startMinimized') || process.argv.includes('--start-minimized'));
 
     mainWindow = new BrowserWindow({
         ...bounds,
@@ -390,6 +365,7 @@ function createWindow({ forceShow = false } = {}) {
             additionalArguments: [
                 `--kcw-chrome-major=${CHROME_MAJOR}`,
                 `--kcw-chrome-full=${CHROME_FULL_VERSION}`,
+                `--kcw-dnd=${store.get('doNotDisturb') ? 1 : 0}`,
             ],
         },
     });
@@ -447,6 +423,18 @@ function createWindow({ forceShow = false } = {}) {
     mainWindow.webContents.on('did-finish-load', () => {
         clearLoadRetry();
         loadRetryDelay = 5000;
+        mainWindow?.webContents.setZoomFactor(store.get('zoomFactor'));
+    });
+
+    // Ctrl +/-/0 zoomt; die Stufe bleibt über Neustarts erhalten.
+    mainWindow.webContents.on('before-input-event', (event, input) => {
+        if (input.type !== 'keyDown' || !(input.control || input.meta) || input.alt) return;
+        const direction = { '+': 1, '=': 1, '-': -1, _: -1, 0: 0 }[input.key];
+        if (direction === undefined) return;
+        event.preventDefault();
+        const next = nextZoomFactor(mainWindow.webContents.getZoomFactor(), direction);
+        mainWindow.webContents.setZoomFactor(next);
+        store.set('zoomFactor', next);
     });
     mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, url, isMainFrame) => {
         if (!isMainFrame || errorCode === -3 || url !== APP_URL) return;
@@ -463,8 +451,7 @@ function createWindow({ forceShow = false } = {}) {
     // WhatsApp Web setzt den Title z.B. auf "(3) WhatsApp" wenn neue
     // Nachrichten da sind. Daraus updaten wir Tray-Tooltip + Badge.
     mainWindow.webContents.on('page-title-updated', (_e, title) => {
-        const m = /^\((\d+)\)/.exec(title);
-        const next = m ? Math.min(Number(m[1]), 9999) : 0;
+        const next = unreadFromTitle(title);
         if (next !== unreadCount) {
             unreadCount = next;
             updateBadge();
@@ -489,13 +476,58 @@ function createWindow({ forceShow = false } = {}) {
 }
 
 // ── Tray ────────────────────────────────────────────────────────────
+const TRAY_ICON_SIZE = 32;
+let trayBaseBitmap = null;
+
+// Das Tray-Icon trägt den Ungelesen-Zähler als roten Punkt; ohne ungelesene
+// Nachrichten bleibt es das normale Logo.
+function trayIconFor(count) {
+    if (!trayBaseBitmap) {
+        const base = nativeImage.createFromPath(ICON_PATH)
+            .resize({ width: TRAY_ICON_SIZE, height: TRAY_ICON_SIZE });
+        trayBaseBitmap = base.toBitmap();
+    }
+    const bitmap = drawBadge(Buffer.from(trayBaseBitmap), TRAY_ICON_SIZE, count);
+    return nativeImage.createFromBitmap(bitmap, { width: TRAY_ICON_SIZE, height: TRAY_ICON_SIZE });
+}
+
+function applyDoNotDisturb(enabled) {
+    store.set('doNotDisturb', enabled);
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('wa:dnd', enabled);
+    updateBadge();
+}
+
+function autostartCommand() {
+    if (process.env.APPIMAGE) return [process.env.APPIMAGE];
+    return app.isPackaged ? [process.execPath] : [process.execPath, app.getAppPath()];
+}
+
 function createTray() {
-    const trayIcon = nativeImage.createFromPath(ICON_PATH).resize({ width: 22, height: 22 });
-    tray = new Tray(trayIcon);
+    tray = new Tray(trayIconFor(unreadCount));
     tray.setToolTip('WhatsApp');
 
     const menu = Menu.buildFromTemplate([
         { label: 'Öffnen', click: () => showWindow() },
+        { type: 'separator' },
+        {
+            label: 'Nicht stören (keine Benachrichtigungen)',
+            type: 'checkbox',
+            checked: store.get('doNotDisturb'),
+            click: (item) => applyDoNotDisturb(item.checked),
+        },
+        {
+            label: 'Beim Anmelden starten',
+            type: 'checkbox',
+            checked: isAutostartEnabled(),
+            click: (item) => {
+                try {
+                    if (!setAutostart(item.checked, autostartCommand())) item.checked = false;
+                } catch (error) {
+                    console.warn('[autostart] update failed:', error?.message || error);
+                    item.checked = isAutostartEnabled();
+                }
+            },
+        },
         { type: 'separator' },
         {
             label: 'Beim Schließen ins Tray minimieren',
@@ -536,7 +568,9 @@ function toggleWindow() {
 
 function updateBadge() {
     if (tray) {
-        tray.setToolTip(unreadCount > 0 ? `WhatsApp · ${unreadCount} ungelesen` : 'WhatsApp');
+        const dnd = store.get('doNotDisturb') ? ' · Nicht stören' : '';
+        tray.setToolTip((unreadCount > 0 ? `WhatsApp · ${unreadCount} ungelesen` : 'WhatsApp') + dnd);
+        tray.setImage(trayIconFor(unreadCount));
     }
     // Unity/KDE Badge an der Taskbar — auf GNOME ohne Extension wirkungslos,
     // schadet aber nichts.
@@ -545,6 +579,14 @@ function updateBadge() {
 
 // ── Second instance ─────────────────────────────────────────────────
 app.on('second-instance', () => showWindow());
+
+// Klick auf eine Benachrichtigung: der Preload meldet es, damit ein in den
+// Tray geschlossenes Fenster wieder erscheint. Nur der WhatsApp-Hauptframe darf.
+ipcMain.on('wa:show-window', (event) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents) return;
+    if (!isWhatsAppOrigin(event.senderFrame?.url)) return;
+    showWindow();
+});
 
 // ── Lifecycle ───────────────────────────────────────────────────────
 app.whenReady().then(() => {

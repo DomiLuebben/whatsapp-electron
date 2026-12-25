@@ -1,7 +1,7 @@
 {
   "name": "whatsapp-electron",
   "productName": "WhatsApp",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Unofficial WhatsApp Web desktop wrapper for Linux with voice and video calls",
   "author": {
     "name": "Dominik Lübben",
