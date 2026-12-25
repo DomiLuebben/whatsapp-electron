@@ -26,7 +26,7 @@ const {
 } = require('./security');
 const { PREFS_DEFAULTS, nextZoomFactor, validatedPrefs } = require('./prefs');
 const { drawBadge, unreadFromTitle } = require('./badge');
-const { isAutostartEnabled, setAutostart } = require('./autostart');
+const { iconName, isAutostartEnabled, setAutostart } = require('./autostart');
 
 // ── App identity ─────────────────────────────────────────────────────
 // Setzt app.getName() / WM_CLASS / userData-Dirname. Muss zur
@@ -162,6 +162,10 @@ let isQuitting = false;
 let unreadCount = 0;
 let loadRetryTimer = null;
 let loadRetryDelay = 5000;
+let mainFrameFailed = false;
+// maximize() also shows a window, so a window that starts in the tray is
+// maximized only when it is first shown.
+let maximizePending = false;
 
 function clearLoadRetry() {
     if (loadRetryTimer) clearTimeout(loadRetryTimer);
@@ -179,6 +183,7 @@ function loadWhatsApp({ resetBackoff = false } = {}) {
     clearLoadRetry();
     if (resetBackoff) loadRetryDelay = 5000;
     if (!mainWindow || mainWindow.isDestroyed()) return;
+    mainFrameFailed = false;
     mainWindow.webContents.loadURL(APP_URL).catch((error) => {
         if (error?.code !== 'ERR_ABORTED') {
             console.warn('[navigation] load failed:', error?.message || error);
@@ -370,13 +375,13 @@ function createWindow({ forceShow = false } = {}) {
         },
     });
 
-    if (savedBounds.maximized) mainWindow.maximize();
+    maximizePending = Boolean(savedBounds.maximized);
     mainWindow.setMenuBarVisibility(false);
 
     const createdWindow = mainWindow;
     const revealWindow = () => {
         if (!startMinimized && !createdWindow.isDestroyed() && !createdWindow.isVisible()) {
-            createdWindow.show();
+            revealMainWindow();
         }
     };
     mainWindow.once('ready-to-show', revealWindow);
@@ -394,10 +399,11 @@ function createWindow({ forceShow = false } = {}) {
 
     // ── Bounds persistieren ─────────────────────────────────────
     const saveBounds = () => {
-        if (!mainWindow) return;
+        if (!mainWindow || maximizePending) return;
+        // Fullscreen (video) and minimized sizes are not sizes to restore.
+        if (mainWindow.isFullScreen() || mainWindow.isMinimized()) return;
         if (!mainWindow.isMaximized()) {
-            const b = mainWindow.getBounds();
-            store.set('window', { ...b, maximized: false });
+            store.set('window', { ...mainWindow.getNormalBounds(), maximized: false });
         } else {
             store.set('window.maximized', true);
         }
@@ -420,7 +426,16 @@ function createWindow({ forceShow = false } = {}) {
         mainWindow = null;
     });
 
+    // The preload script starts over with every load and only knows the value
+    // from the window's creation.
+    mainWindow.webContents.on('dom-ready', () => {
+        mainWindow?.webContents.send('wa:dnd', store.get('doNotDisturb'));
+    });
+
     mainWindow.webContents.on('did-finish-load', () => {
+        // Chromium reports this for its own error page too. Clearing the retry
+        // there left the window empty for good when started without a network.
+        if (mainFrameFailed) return;
         clearLoadRetry();
         loadRetryDelay = 5000;
         mainWindow?.webContents.setZoomFactor(store.get('zoomFactor'));
@@ -439,6 +454,7 @@ function createWindow({ forceShow = false } = {}) {
     mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, url, isMainFrame) => {
         if (!isMainFrame || errorCode === -3 || url !== APP_URL) return;
         console.warn(`[navigation] ${errorDescription} (${errorCode}); retrying`);
+        mainFrameFailed = true;
         scheduleLoadRetry();
     });
     mainWindow.webContents.on('render-process-gone', (_event, details) => {
@@ -464,8 +480,10 @@ function createWindow({ forceShow = false } = {}) {
         return { action: 'deny' };
     });
 
-    const guardNavigation = (event, url) => {
-        if (isAllowedNavigation(url)) return;
+    const guardNavigation = (event) => {
+        const { url, isMainFrame } = event;
+        // Redirects inside embedded frames are not navigations of the window.
+        if (!isMainFrame || isAllowedNavigation(url)) return;
         event.preventDefault();
         safeOpenExternal(url);
     };
@@ -502,6 +520,10 @@ function autostartCommand() {
     return app.isPackaged ? [process.execPath] : [process.execPath, app.getAppPath()];
 }
 
+function autostartIcon() {
+    return iconName({ appImage: Boolean(process.env.APPIMAGE), execPath: process.execPath });
+}
+
 function createTray() {
     tray = new Tray(trayIconFor(unreadCount));
     tray.setToolTip('WhatsApp');
@@ -521,7 +543,7 @@ function createTray() {
             checked: isAutostartEnabled(),
             click: (item) => {
                 try {
-                    if (!setAutostart(item.checked, autostartCommand())) item.checked = false;
+                    if (!setAutostart(item.checked, autostartCommand(), autostartIcon())) item.checked = false;
                 } catch (error) {
                     console.warn('[autostart] update failed:', error?.message || error);
                     item.checked = isAutostartEnabled();
@@ -550,10 +572,18 @@ function createTray() {
     tray.on('click', () => toggleWindow());
 }
 
+function revealMainWindow() {
+    if (maximizePending) {
+        maximizePending = false;
+        mainWindow.maximize();
+    }
+    if (!mainWindow.isVisible()) mainWindow.show();
+}
+
 function showWindow() {
     if (!mainWindow) { createWindow({ forceShow: true }); return; }
     if (mainWindow.isMinimized()) mainWindow.restore();
-    if (!mainWindow.isVisible()) mainWindow.show();
+    if (!mainWindow.isVisible()) revealMainWindow();
     mainWindow.focus();
 }
 

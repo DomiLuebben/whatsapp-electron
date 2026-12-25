@@ -45,7 +45,11 @@ function externalUrl(rawUrl) {
 
 function desktopExecArgument(value) {
     if (typeof value !== 'string' || value.length === 0 || /[\r\n\0]/.test(value)) return null;
-    return `"${value.replace(/[\\`"$]/g, character => `\\${character}`)}"`;
+    // Exec quoting first, then the escaping every string in a desktop file gets.
+    // "%" stays single: systemd and GLib look for a program literally named
+    // "%%" and would drop the entry.
+    const quoted = value.replace(/[\\`"$]/g, character => `\\${character}`);
+    return `"${quoted.replace(/\\/g, '\\\\')}"`;
 }
 
 function permissionRequestOrigin(details = {}) {

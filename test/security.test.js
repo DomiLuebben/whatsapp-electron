@@ -37,7 +37,9 @@ test('external links allow secure web, mail and telephone URLs only', () => {
 
 test('desktop Exec paths are quoted without allowing line injection', () => {
     assert.equal(desktopExecArgument('/tmp/Whats App.AppImage'), '"/tmp/Whats App.AppImage"');
-    assert.equal(desktopExecArgument('/tmp/a"$`\\b'), '"/tmp/a\\"\\$\\`\\\\b"');
+    // String.raw: exactly what ends up in the file.
+    assert.equal(desktopExecArgument('/tmp/a"$`\\b'), String.raw`"/tmp/a\\"\\$\\`+'`'+String.raw`\\\\b"`);
+    assert.equal(desktopExecArgument('/tmp/100%.AppImage'), '"/tmp/100%.AppImage"');
     assert.equal(desktopExecArgument('/tmp/app\nName=Injected'), null);
 });
 

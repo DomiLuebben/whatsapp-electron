@@ -1,7 +1,7 @@
 {
   "name": "whatsapp-electron",
   "productName": "WhatsApp",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Unofficial WhatsApp Web desktop wrapper for Linux with voice and video calls",
   "author": {
     "name": "Dominik Lübben",
@@ -38,8 +38,8 @@
     "build:dir": "electron-builder --linux dir --publish never"
   },
   "devDependencies": {
-    "electron": "^43.1.1",
-    "electron-builder": "^26.11.1"
+    "electron": "^43.10.1",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "com.dluebben.whatsapp-desktop",
